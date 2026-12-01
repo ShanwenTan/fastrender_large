@@ -71,7 +71,7 @@ def validate_video_shape(cfg):
 
 
 class ProxyBridge(DiffusionTrainingModule):
-    def __init__(self, cfg, device, *, init_lora=None):
+    def __init__(self, cfg, device, *, init_lora=None, use_lora=True):
         super().__init__()
         self.bridge_start_time = cfg.get("bridge_start_time", 1.0)
         if not 0 < self.bridge_start_time <= 1:
@@ -99,9 +99,10 @@ class ProxyBridge(DiffusionTrainingModule):
             redirect_common_files=False,
         )
         self.pipe.freeze_except([])
-        self.pipe.dit = self.add_lora_to_model(
-            self.pipe.dit, cfg["lora_targets"], cfg["lora_rank"], upcast_dtype=torch.float32
-        )
+        if use_lora:
+            self.pipe.dit = self.add_lora_to_model(
+                self.pipe.dit, cfg["lora_targets"], cfg["lora_rank"], upcast_dtype=torch.float32
+            )
         self.bridge_sigma = cfg["bridge_sigma"]
         self.model_frames = cfg["frames"]
         if init_lora is not None:
@@ -135,12 +136,15 @@ class ProxyBridge(DiffusionTrainingModule):
         # Progress identifies the state on the proxy bridge. The model predicts velocity in Wan time.
         remaining_time = self.bridge_start_time * (1.0 - progress)
         timestep = inputs.new_tensor([1000.0 * remaining_time])
-        velocity = self.pipe.model_fn(
+        velocity = self.predict_velocity(inputs, timestep, context, checkpoint)
+        prediction = inputs.float() - remaining_time * velocity.float()
+        return fix_reference(prediction, reference.float())
+
+    def predict_velocity(self, inputs, timestep, context, checkpoint):
+        return self.pipe.model_fn(
             dit=self.pipe.dit, latents=inputs, timestep=timestep, context=context,
             fuse_vae_embedding_in_latents=True, use_gradient_checkpointing=checkpoint,
         )
-        prediction = inputs.float() - remaining_time * velocity.float()
-        return fix_reference(prediction, reference.float())
 
     def forward(self, pairs, progress=None, checkpoint=True, *, return_progress=False):
         if isinstance(pairs, dict):

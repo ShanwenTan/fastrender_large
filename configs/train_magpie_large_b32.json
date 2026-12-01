@@ -1,0 +1,59 @@
+{
+  "model_dir": "models/Wan2.2-TI2V-5B",
+  "dataset_dir": "data/FastRender",
+  "selected_shards": "configs/magpie_all_shards.json",
+  "default_proxy_type": "graybox",
+  "prompt_index": "data/FastRender/magpie_prompts.jsonl",
+  "output_dir": "output/fastrender-large",
+  "width": 576,
+  "height": 320,
+  "frames": 161,
+  "fps": 24,
+  "endpoint_probability": 1.0,
+  "bridge_start_time": 0.66,
+  "bridge_sigma": 0.0,
+  "seed": 42,
+  "learning_rate": 2e-05,
+  "weight_decay": 0.01,
+  "gradient_clip": 1.0,
+  "gradient_accumulation_steps": 1,
+  "data_workers": 2,
+  "epochs": 8,
+  "max_steps": 1200,
+  "save_every": 100,
+  "validation": {
+    "data_dir": "data/FastRender/validation",
+    "cases": [
+      "magpie/scene09_player1_029250",
+      "magpie/scene09_player4_039250",
+      "magpie/scene09_player6_044250",
+      "magpie/scene19_player11_017750",
+      "magpie/scene19_player23_000500"
+    ]
+  },
+  "log_every": 10,
+  "micro_batch_size": 4,
+  "global_batch_size": 32,
+  "source_frames": 158,
+  "expected_pairs": 30597,
+  "drop_last": false,
+  "curriculum": {
+    "split_seed": 42,
+    "short_source_pairs": 9600,
+    "segments_per_video": 5,
+    "short": {
+      "frames": 33,
+      "endpoint_probability": 0.5,
+      "epochs": 1,
+      "max_steps": 1500,
+      "output_dir": "output/fastrender-large/short",
+      "learning_rate": 2e-05
+    },
+    "full": {
+      "endpoint_probability": 1.0,
+      "output_dir": "output/fastrender-large/full",
+      "learning_rate": 1e-05
+    }
+  },
+  "memory_limit_gib": 75
+}

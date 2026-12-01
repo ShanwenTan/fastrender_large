@@ -44,11 +44,39 @@ def load_validation_cases(settings, *, default_proxy_type=None):
     return cases
 
 
+def render_validation_case(model, cfg, case):
+    case_id, folder, prompt, proxy_type = case
+    size = (cfg["width"], cfg["height"])
+    frame_count = cfg.get("source_frames", cfg["frames"])
+    proxy, _ = read_clip(
+        str(folder / "condition.mp4"), frame_count, size, cfg["fps"], require_full_clip=True,
+        proxy_type=proxy_type,
+    )
+    reference = read_ref(folder / "first_frame.png", size)
+    frames = model.render(proxy, reference, prompt, steps=1, proxy_type=proxy_type)
+    if len(frames) != frame_count:
+        raise ValueError(f"{case_id}: expected {frame_count} generated frames, got {len(frames)}")
+    return frames
+
+
+def validation_video_record(case, name):
+    case_id, folder, prompt, proxy_type = case
+    row = {
+        "id": case_id, "generated": name,
+        "proxy": str(folder / "condition.mp4"),
+        "first_frame": str(folder / "first_frame.png"),
+        "prompt_file": str(folder / "prompt.txt"), "prompt": format_proxy_prompt(prompt, proxy_type),
+        "rgb_target": str(folder / "render.mp4"),
+    }
+    if proxy_type is not None:
+        row["proxy_type"] = proxy_type
+    return row
+
+
 def save_validation_videos(model, cfg, cases, output_dir, step):
     """Render each fixed case once with the same LoRA as the saved checkpoint."""
     out = output_dir / "validation" / f"step-{step:06d}"
     out.mkdir(parents=True, exist_ok=True)
-    size = (cfg["width"], cfg["height"])
     fps = cfg["fps"]
     frame_count = cfg.get("source_frames", cfg["frames"])
     was_training = model.training
@@ -57,29 +85,14 @@ def save_validation_videos(model, cfg, cases, output_dir, step):
         with tempfile.TemporaryDirectory(prefix=".render-", dir=out) as tmp:
             scratch = Path(tmp)
             rows = []
-            for case_number, (case_id, folder, prompt, proxy_type) in enumerate(cases, 1):
-                proxy, _ = read_clip(
-                    str(folder / "condition.mp4"), frame_count, size, fps, require_full_clip=True,
-                    proxy_type=proxy_type,
-                )
-                reference = read_ref(folder / "first_frame.png", size)
-                frames = model.render(proxy, reference, prompt, steps=1, proxy_type=proxy_type)
-                if len(frames) != frame_count:
-                    raise ValueError(f"{case_id}: expected {frame_count} generated frames, got {len(frames)}")
+            for case_number, case in enumerate(cases, 1):
+                _, folder, _, proxy_type = case
                 name = f"{folder.name}.mp4"
                 if proxy_type is not None and proxy_type != cfg.get("default_proxy_type"):
                     name = f"{case_number:02d}-{name}"
+                frames = render_validation_case(model, cfg, case)
                 save_video(frames, str(scratch / name), fps=fps, quality=5)
-                row = {
-                    "id": case_id, "generated": name,
-                    "proxy": str(folder / "condition.mp4"),
-                    "first_frame": str(folder / "first_frame.png"),
-                    "prompt_file": str(folder / "prompt.txt"), "prompt": format_proxy_prompt(prompt, proxy_type),
-                    "rgb_target": str(folder / "render.mp4"),
-                }
-                if proxy_type is not None:
-                    row["proxy_type"] = proxy_type
-                rows.append(row)
+                rows.append(validation_video_record(case, name))
             metadata = {
                 "optimizer_step": step,
                 "lora": str((output_dir / f"step-{step:06d}.safetensors").resolve()),
